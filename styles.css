@@ -1191,3 +1191,54 @@ main{overscroll-behavior-y:contain}
 /* v2.6.1 House search: move window from the notice clause */
 .hmove{display:flex;gap:8px;align-items:flex-start;padding:8px 12px;border-radius:14px;background:var(--surface2);font-size:.8125rem;line-height:1.4;color:var(--ink)}
 .hmove svg{flex:0 0 auto;margin-top:2px;color:var(--accentInk)}
+
+/* ═══════════════ v3.0 · clearer and bolder (iPhone 17) ═══════════════
+   Solid surfaces instead of frosted glass (crisp text, smooth scrolling on iPhone),
+   no moving blur layer, the date line moved down out of the status bar, bolder colour and type. */
+:root{
+  --bg:#F3F2EC;--surface:#FFFFFF;--surfaceSolid:#FFFFFF;--surface2:#ECEBE3;--line:#DEDCD1;--hair:rgba(20,30,15,.10);
+  --ink:#141712;--muted:#4A4E44;
+  --accent:#2F6B4A;--onAccent:#FFFFFF;--accentSoft:#DCEBE1;--accentInk:#215237;
+  --olive:#2F6B4A;--oliveSoft:#DCEBE1;--gold:#8A5A12;--goldSoft:#F6E9CF;
+  --warm:#C4552F;--warmSoft:#FBE4DA;
+  --shadow:0 1px 2px rgba(20,30,15,.06),0 6px 20px rgba(20,30,15,.06);
+  --nav:#FFFFFF;
+}
+html.dark{
+  --bg:#0E110E;--surface:#191D18;--surfaceSolid:#191D18;--surface2:#222821;--line:#2E352C;--hair:rgba(230,240,220,.10);
+  --ink:#F1F4EC;--muted:#BCC2B2;
+  --accent:#7FCB9C;--onAccent:#0B1710;--accentSoft:#1E3327;--accentInk:#A6E0BB;
+  --olive:#7FCB9C;--oliveSoft:#1E3327;--gold:#E8C27A;--goldSoft:#2E2615;
+  --warm:#F08F69;--warmSoft:#3A2219;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3);
+  --nav:#141813;
+}
+/* no drifting, blurred background layer: it softened text and made iPhone scrolling heavy */
+#app::before{animation:none!important;filter:none;opacity:.45;position:absolute;inset:0;transform:none}
+html,body{overflow:hidden;overscroll-behavior:none}
+main{overflow-y:scroll}
+.card,.list,.top3,.askbar,.empty,.sheet,.yourday,.bub.ea .b,.composer,nav.tabs,.tile2,.notice{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+.card,.list,.top3,.askbar,.yourday{background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow)}
+.tile2{border:1px solid var(--line)}.calm2{border-color:transparent}
+.empty{background:var(--surface);border:1px dashed var(--line)}
+nav.tabs{background:var(--nav);box-shadow:0 -1px 0 var(--line)}
+.composer{background:var(--nav)}
+/* header: greeting first, then the date line, both clear of the status bar and Dynamic Island */
+header.top{flex-direction:column;gap:0;padding:calc(env(safe-area-inset-top,0px) + 8px) 20px 4px;background:var(--bg);position:relative;z-index:4}
+header.top h1{font-size:1.6rem;font-weight:700;letter-spacing:-.02em;line-height:1.15;color:var(--ink)}
+header.top .sync{order:2;font-size:.9rem;font-weight:600;color:var(--muted);min-height:24px;-webkit-font-smoothing:antialiased}
+header.top .sync .link{font-size:.9rem;font-weight:700;color:var(--accentInk)}
+/* scrolling: one simple vertical scroller */
+main{touch-action:pan-y;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;will-change:auto}
+.h2{font-size:1.08rem;font-weight:700;letter-spacing:-.005em}
+.note{color:var(--muted)}
+.btn.primary,.btn.big.primary{background:var(--accent);color:var(--onAccent);border-color:var(--accent)}
+nav.tabs button[aria-current="page"],nav.tabs button[aria-selected="true"]{color:var(--accentInk);font-weight:800}
+.notice{background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow)}
+.notice:first-child{border-color:var(--accent)}
+/* AI typing dots */
+.bub.typing .b{display:inline-flex;align-items:center;min-height:38px}
+.dots{display:inline-flex;gap:5px}
+.dots i{width:7px;height:7px;border-radius:50%;background:var(--muted);animation:blink 1.2s infinite}
+.dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}
+html.rm .dots i{animation:none}

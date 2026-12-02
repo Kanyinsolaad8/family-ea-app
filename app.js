@@ -4,7 +4,7 @@
 
   var CFG = window.FEA_CONFIG || {};
   var PEOPLE = CFG.PEOPLE || { ayo: 'Ayo', itunu: 'Itunu' };
-  var VERSION = '2.7.0';
+  var VERSION = '3.0.0';
   var PENDING_MS = 5000;
 
   /* ───────── helpers ───────── */
@@ -282,10 +282,11 @@
       queue: res.queue || [], messages: res.messages || [], runs: res.runs || {}, lastSync: res.lastSync || res.serverTime || '',
       notes: res.notes || [], groceries: res.groceries || [], snoozes: res.snoozes || [], gratitude: res.gratitude || [],
       doneToday: res.doneToday || 0, alerts: res.alerts || { topic: '', morning: true, evening: true },
-      events: res.events || [], calendars: res.calendars || {}, checks: res.checks || {}, kv: res.kv || {}, wins: res.wins || [], checkin: res.checkin || null, food: res.food || null, vents: res.vents || [], appleNew: res.appleNew || [], trips: (res.trips || []).filter(function (t) { return t && t.pairs && t.pairs.length; })
+      events: res.events || [], calendars: res.calendars || {}, checks: res.checks || {}, ai: !!res.ai, foodMenu: res.foodMenu || null, kv: res.kv || {}, wins: res.wins || [], checkin: res.checkin || null, food: res.food || null, vents: res.vents || [], appleNew: res.appleNew || [], trips: (res.trips || []).filter(function (t) { return t && t.pairs && t.pairs.length; })
     };
     if (keep) S.data.items.forEach(function (i) { var o = oldHouses[i.id]; if (o) { i.data = o.data; i.status = o.status; } });
     if (keep) Object.keys(keep).forEach(function (k) { S.data[k] = keep[k]; }); // a reply that left before your last tap is out of date for your lists
+    FD = weekFood(S.data.foodMenu);
     (S.localNotes || []).forEach(function (n) { if (!S.data.notes.some(function (x) { return x.id === n.id; })) S.data.notes.push(n); });
     (S.localVents || []).forEach(function (v) { if (!S.data.vents.some(function (x) { return x.id === v.id; })) S.data.vents.push(v); });
     (S.localGratitude || []).forEach(function (g) { if (!S.data.gratitude.some(function (x) { return x.id === g.id; })) S.data.gratitude.push(g); });
@@ -358,7 +359,12 @@
     return api.post({ type: 'action', itemId: id, action: p.action, label: p.label }).then(function (res) {
       if (!res || !res.ok) throw new Error(res && res.error);
       S.data.queue.forEach(function (q) { if (q.id === 'tmp-' + id) q.id = res.id; });
-      toast(item && item.module === 'houses' ? (p.action === 'approve' ? 'On your shortlist. Your EA drafts the agent message.' : p.action === 'restore' ? 'Back in New homes.' : 'Rejected. It won’t come back.') : 'Sent to your EA · acts around ' + nextRun());
+      if (res.status && res.status !== 'queued') { // done straight away by the back end
+        S.data.queue = S.data.queue.filter(function (q) { return q.id !== res.id && q.id !== 'tmp-' + id; });
+        if (item) { item.status = res.status; if (res.outcome) item.outcome = res.outcome; }
+        if (!item || item.module !== 'houses') { toast(res.outcome || 'Done'); setTimeout(load, 400); return; }
+      }
+      toast(item && item.module === 'houses' ? (p.action === 'approve' ? 'On your shortlist. The message for the agent is ready.' : p.action === 'restore' ? 'Back in New homes.' : 'Rejected. It won’t come back.') : 'Sent to your EA · acts around ' + nextRun());
     }).catch(function () {
       if (item && prevH) { var pv = JSON.parse(prevH); item.status = pv.status; item.data = pv.data; } else if (item) { item.status = 'open'; if (item.data) { delete item.data.decision; delete item.data.choice; } }
       S.data.queue = S.data.queue.filter(function (q) { return q.id !== 'tmp-' + id; });
@@ -660,7 +666,29 @@
     var ref = S.ref;
     S.draft = ''; S.files = []; S.ref = null;
     if (!files.length && !ref && agent(text)) return;
+    if (S.data.ai) { sendToAI(text, files, ref); return; }
     agHandoff(text, files, ref);
+  }
+  // AI chat: the answer comes straight back (Gemini, through the back end).
+  function sendToAI(text, files, ref) {
+    var tmp = { id: 'local-' + Date.now(), ts: new Date().toISOString(), from: 'me', text: text || ('Sent ' + files.length + ' file' + (files.length === 1 ? '' : 's') + '.'), status: 'sending', instant: true,
+      files: files.map(function (f) { return { name: f.name, mime: f.mime, size: f.size, preview: f.preview }; }) };
+    S.localMsgs = (S.localMsgs || []).concat([tmp]);
+    S.data.messages.push(tmp); S.aiTyping = true;
+    render();
+    api.post({ type: 'message', text: text, ref: ref || '', files: files.map(function (f) { return { name: f.name, mime: f.mime, data: f.data }; }) }).then(function (res) {
+      if (!res || !res.ok) throw new Error(res && res.error);
+      tmp.status = 'answered'; tmp.id = res.id;
+      (res.files || []).forEach(function (sf, k) { if (tmp.files[k]) tmp.files[k].url = sf.url; });
+      S.localMsgs = S.localMsgs.filter(function (m) { return m !== tmp; });
+      if (res.reply) S.data.messages.push({ id: res.reply.id, ts: res.reply.ts, from: 'ea', text: res.reply.text, status: 'received' });
+      S.chatSeen = new Date().toISOString(); LS.set('fea.chatSeen', S.chatSeen);
+      if ((res.reply && res.reply.did && res.reply.did.length) || files.length) setTimeout(load, 400); // shopping, reminders, uploads
+    }).catch(function (e) {
+      tmp.status = 'failed'; tmp.retryFiles = files; tmp.retryRef = ref;
+      var why = { file_type: 'That file type can\u2019t be sent.', file_too_big: 'Files are too big. Try fewer at once.', too_many_files: 'Up to 5 files at a time.' }[e && e.message];
+      toast(why || 'Couldn\u2019t send. Check your connection and try again.');
+    }).then(function () { S.aiTyping = false; render(); });
   }
   // Only after you say yes: the message (and any files) goes to the EA for its next run.
   function sendToEA(text, files, ref) {
@@ -1224,9 +1252,26 @@
 
   /* ───────── Food: a Sunday batch cook, quick ideas for each part of the day, snacks, one treat night ─────────
      The plan is shared by you both (the same batch each week); the ideas rotate. */
-  var FD = window.FEA_FOOD || null;
+  var FD0 = window.FEA_FOOD || null, FD = FD0;
+  /* This week's menu, written by the EA every Sunday within your food rules. Falls back to the built-in ideas. */
+  function weekFood(m) {
+    if (!FD0 || !m || !m.week || (m.week !== foodWeek() && m.week !== nextFoodWeek()) || !m.batch || !m.dinners) return FD0;
+    var list = function (x) { return Array.isArray(x) ? x.filter(function (y) { return y && y.name; }) : []; };
+    var meal = function (slot, style) { return function (y) { return { slot: slot, style: style || y.style || 'quick', name: String(y.name), mins: +y.mins || 0, kcal: +y.kcal || 0, protein: +y.protein || 0, cost: +y.cost || 0, note: y.note || '' }; }; };
+    var dn = {}; DAYS.forEach(function (d) { var v = m.dinners[d]; if (v && d !== 'fri') dn[d] = typeof v === 'string' ? v : v.name; });
+    var base = { id: 'week-' + m.week, name: String(m.batch.name), what: String(m.batch.what || ''), mins: +m.batch.mins || 80, cost: +m.batch.cost || 0, week: dn,
+      lunch: (list(m.lunch)[0] || {}).name || FD0.BASES[0].lunch, shop: Array.isArray(m.batch.shop) ? m.batch.shop.map(String).slice(0, 40) : [] };
+    var meals = list(m.breakfast).map(meal('breakfast')).concat(list(m.lunch).map(meal('lunch')), list(m.dinner).map(meal('dinner', 'quick')));
+    if (!meals.some(function (x) { return x.slot === 'dinner'; })) meals = meals.concat(FD0.MEALS.filter(function (x) { return x.slot === 'dinner'; }));
+    var snacks = list(m.snacks).map(function (y) { return { name: String(y.name), kcal: +y.kcal || 0, protein: +y.protein || 0, kind: y.kind || 'Everyday', note: y.note || '' }; });
+    var rec = Object.assign({}, FD0.RECIPES, m.recipes && typeof m.recipes === 'object' ? m.recipes : {});
+    return Object.assign({}, FD0, { menu: m, BASES: [base].concat(FD0.BASES), MEALS: meals.length ? meals : FD0.MEALS, SNACKS: snacks.length ? snacks : FD0.SNACKS, RECIPES: rec,
+      TREAT: Object.assign({}, FD0.TREAT, m.treat ? { cuisines: [String(m.treat)] } : {}) });
+  }
   var DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'], DAYNAME = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   function foodWeek() { var n = dayStart(new Date()); n.setDate(n.getDate() - ((n.getDay() + 6) % 7)); return dayKeyOf(n); } // Monday of this week
+  // On Sunday (batch-cook day) the coming week's menu already applies.
+  function nextFoodWeek() { var n = dayStart(new Date()); if (n.getDay() !== 0) return ''; n.setDate(n.getDate() + 1); return dayKeyOf(n); }
   function foodState() { var f = S.data.food || {}; return f.week === foodWeek() ? f : { week: foodWeek() }; }
   function foodSave(patch) {
     var f = Object.assign({}, foodState(), patch, { week: foodWeek() });
@@ -1236,7 +1281,7 @@
   function foodBase() {
     if (!FD) return null;
     var f = foodState(), wk = Math.floor(new Date(foodWeek() + 'T12:00:00').getTime() / (7 * 86400000));
-    var i = typeof f.base === 'number' ? f.base : wk % FD.BASES.length;
+    var i = typeof f.base === 'number' ? f.base : FD.menu ? 0 : wk % FD.BASES.length;
     return FD.BASES[((i % FD.BASES.length) + FD.BASES.length) % FD.BASES.length];
   }
   // Batch day is Sunday; the plan Monday–Sunday hangs off it.
@@ -1244,7 +1289,12 @@
     var b = foodBase(), d = DAYS[dow], f = foodState();
     if (f.swaps && f.swaps[d]) return { name: f.swaps[d], kind: 'swap' };
     if (d === 'fri') return { name: 'Treat night: order in (' + FD.TREAT.budget + ')', kind: 'treat' };
-    if (b.week[d]) return { name: b.week[d], kind: d === 'sun' ? 'batch' : 'base' };
+    if (b.week[d]) {
+      var mk = FD.menu && FD.menu.dinners[d] && typeof FD.menu.dinners[d] === 'object' ? String(FD.menu.dinners[d].kind || '') : '';
+      var kind = d === 'sun' ? 'batch' : { quick: 'quick', fakeaway: 'fakeaway', nocook: 'quick', treat: 'treat' }[mk] || 'base';
+      var mm = FD.MEALS.filter(function (x) { return x.name === b.week[d]; })[0];
+      return { name: b.week[d], kind: kind, m: mm };
+    }
     var q = FD.MEALS.filter(function (m) { return m.slot === 'dinner' && (d === 'sat' ? m.style === 'fakeaway' || m.style === 'nocook' : m.style === 'quick'); });
     var pick = q[(Math.floor(Date.now() / (7 * 86400000)) + dow) % q.length];
     return { name: pick.name, kind: d === 'sat' ? 'fakeaway' : 'quick', m: pick };
@@ -1281,7 +1331,8 @@
   function foodView() {
     if (!FD) return '<div class="empty">Food ideas are loading.</div>';
     var b = foodBase(), f = foodState(), dow = new Date().getDay();
-    var html = '<section class="card pad stack foodc"><span class="h2 foodh">' + svg(I.spark, 13) + ' This week’s Sunday cook</span>' +
+    var html = (FD.menu ? '<div class="note pnote">' + svg(I.spark, 13) + ' A new menu every week, made on Sunday to your food rules.</div>' : '') +
+      '<section class="card pad stack foodc"><span class="h2 foodh">' + svg(I.spark, 13) + ' This week’s Sunday cook</span>' +
       '<b class="fbase">' + esc(b.name) + '</b><p class="note" style="margin:0">' + esc(b.what) + ' About ' + b.mins + ' min · roughly £' + b.cost + ' of shopping.</p>' +
       '<div class="calmbtns">' + (f.shop === foodWeek() ? '<span class="note">' + svg(I.check, 14) + ' Shopping added to the list</span>' : '<button class="btn small olive" data-act="foodshop">' + svg(I.plus, 15) + 'Add the shopping (' + b.shop.length + ' items)</button>') +
       '<button class="btn small" data-act="recipe" data-v="' + esc(b.name) + '">' + svg(I.doc, 15) + 'Recipe</button>' +
@@ -1544,7 +1595,7 @@
     if (checkinCard()) out.push('<button class="notice t-in" data-act="tilesheet" data-v="checkin">' + svg(I.heart, 16) + '<span><b>Weekly check-in</b><small>' + (c.week === wk && c.mine ? (c.theirs ? 'You’ve both answered — have a look' : 'Waiting for ' + esc(otherName())) : 'Three short questions for you both') + '</small></span>' + svg(I.chev, 16) + '</button>');
     var an = (S.data.appleNew || []).length;
     if (an) out.push('<button class="notice t-in" data-act="tilesheet" data-v="apple">' + svg(I.bell, 16) + '<span><b>From Apple Reminders \u00b7 ' + an + ' new</b><small>Check where they went</small></span>' + svg(I.chev, 16) + '</button>');
-    var tn = tripNews(); if (tn) out.push('<button class="notice t-in" data-act="tilesheet" data-v="trip">' + svg(I.plane, 16) + '<span><b>Flights got cheaper \u00b7 ' + gbp(tn.p.price) + ' for ' + tn.t.people + '</b><small>' + esc(tn.t.title.split(',')[0] + ', ' + tn.p.label) + '</small></span>' + svg(I.chev, 16) + '</button>');
+    var tn = tripNews(); if (tn) out.push('<button class="notice t-in" data-act="tilesheet" data-v="trip" data-id="' + esc(tn.t.id) + '">' + svg(I.plane, 16) + '<span><b>Flights got cheaper \u00b7 ' + gbp(tn.p.price) + ' for ' + tn.t.people + '</b><small>' + esc(tn.t.title.split(',')[0] + ', ' + tn.p.label) + '</small></span>' + svg(I.chev, 16) + '</button>');
     if (lookBackCard()) out.push('<button class="notice t-in" data-act="tilesheet" data-v="lookback">' + svg(I.history, 16) + '<span><b>Your week, looking back</b><small>Grateful and didn’t-like lines, only you</small></span>' + svg(I.chev, 16) + '</button>');
     return out.join('');
   }
@@ -1620,7 +1671,7 @@
     else if (k === 'lookback') { title = 'Looking back'; body = lookBackCard(); }
     else if (k === 'calm') { title = 'Calm'; body = calmCard(); }
     else if (k === 'apple') { title = 'From Apple Reminders'; body = appleSheetBody(); }
-    else if (k === 'trip') { var tt = (S.data.trips || [])[0]; title = tt ? tt.title : 'Trip'; body = tripSheetBody(tt); }
+    else if (k === 'trip') { var tt = tripById(v); title = tt ? tt.title : 'Trip'; body = tripSheetBody(tt); }
     return sheetWrap(title, '<div class="row-between"><h2 style="margin:0;font-size:1.3rem">' + esc(title) + '</h2><button class="textbtn" data-act="closesheet">Done</button></div>' + body);
   }
   function today() {
@@ -1656,7 +1707,7 @@
   }
   function bentoClick(act, id, v, el) {
     switch (act) {
-      case 'tilesheet': openTileSheet(v, el); return true;
+      case 'tilesheet': openTileSheet(v, el, id || undefined); return true;
       case 'whosheet': S.sheetItem = null; openTileSheet('who', el, v); return true;
     }
     return false;
@@ -2187,8 +2238,8 @@
   var AREA_ORDER = ['Bristol', 'Bath', 'Swindon', 'Gloucester', 'Newport', 'Cardiff', 'Manchester', 'London'];
   function hArea(i) {
     var t = String(i.title || '');
-    if (/\u00b7\s*London side/i.test(t)) return 'London';
-    if (/\u00b7\s*Manchester side/i.test(t)) return 'Manchester';
+    if (/\u00b7\s*London( side)?\s*$/i.test(t)) return 'London';
+    if (/\u00b7\s*Manchester( side)?\s*$/i.test(t)) return 'Manchester';
     var m = t.replace(/\u00b7.*$/, '').trim().match(/\b([A-Z]{1,2})\d{1,2}[A-Z]?$/);
     if (m && AREA_PC[m[1]]) return AREA_PC[m[1]];
     return hPlace(i).replace(/\s+[A-Z]{1,2}\d.*$/, '') || 'Other';
@@ -2259,13 +2310,14 @@
   }
   function houses() {
     var all = items('houses'), fresh0 = houseNew(), short0 = houseShort();
-    var areas = hAreas(fresh0.concat(short0));
+    // Town tabs count new homes only (the number matches the cards you can swipe); a town with only shortlisted homes still gets a tab.
+    var areas = hAreas(fresh0.concat(short0)).map(function (a) { return [a[0], fresh0.filter(function (i) { return hArea(i) === a[0]; }).length]; });
     if (S.hArea && S.hArea !== 'all' && !areas.some(function (a) { return a[0] === S.hArea; })) { S.hArea = 'all'; S.hIdx = 0; }
     var fresh = fresh0.filter(inArea), shortl = short0.filter(inArea);
     var rejected = all.filter(function (i) { return houseBucket(i) === 'rejected'; }), finished = all.filter(function (i) { return houseBucket(i) === 'finished'; });
     var html = [askBar()];
-    if (areas.length > 1) html.push('<div class="chips hareas" role="group" aria-label="Show homes in">' + [['all', 'All', fresh0.length + short0.length]].concat(areas.map(function (a) { return [a[0], a[0], a[1]]; })).map(function (a) {
-      return '<button class="fchip" data-act="harea" data-v="' + esc(a[0]) + '" aria-pressed="' + ((S.hArea || 'all') === a[0]) + '">' + esc(a[1]) + ' <span class="hac">' + a[2] + '</span></button>';
+    if (areas.length > 1) html.push('<div class="chips hareas" role="group" aria-label="Show homes in">' + [['all', 'All', fresh0.length]].concat(areas.map(function (a) { return [a[0], a[0], a[1]]; })).map(function (a) {
+      return '<button class="fchip" data-act="harea" data-v="' + esc(a[0]) + '" aria-pressed="' + ((S.hArea || 'all') === a[0]) + '" aria-label="' + esc(a[1]) + ', ' + a[2] + ' new">' + esc(a[1]) + (a[2] ? ' <span class="hac">' + a[2] + '</span>' : '') + '</button>';
     }).join('') + '</div>');
     html.push(moveLine());
     // 1. New homes, one at a time
@@ -2425,14 +2477,17 @@
     return '<svg class="tspark" viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '" aria-hidden="true"><polyline points="' + pts + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   }
   function tripNews() {
-    var t = (S.data.trips || [])[0]; if (!t) return null;
     var hit = null;
-    (t.pairs || []).forEach(function (p) {
-      if (p.dropped && p.price && (!hit || p.price < hit.price)) hit = p; // the back end decides what counts as a real drop
+    (S.data.trips || []).forEach(function (t) {
+      (t.pairs || []).forEach(function (p) {
+        if (p.dropped && p.price && (!hit || p.price < hit.p.price)) hit = { t: t, p: p }; // the back end decides what counts as a real drop
+      });
     });
-    return hit ? { t: t, p: hit } : null;
+    return hit;
   }
+  function tripById(id) { var l = S.data.trips || []; return l.filter(function (t) { return t.id === id; })[0] || l[0]; }
   function bookByLine(t) {
+    if (!t.bookBy) return 'Watching for the best time to book.';
     var n = tripDaysTo(t.bookBy);
     return n >= 0 ? 'Google expects the best prices until ' + esc(tripDayLabel(t.bookBy)) + ' · ' + (n === 0 ? 'last day' : n + ' day' + (n === 1 ? '' : 's') + ' left') : 'Past Google’s best-price window. Book when it suits you.';
   }
@@ -2451,14 +2506,16 @@
   function tripCards() {
     return (S.data.trips || []).map(function (t) {
       var b = tripBest(t); if (!b) return '';
-      var n = tripDaysTo(t.bookBy), lc = tripLastChange(t);
-      var sub = [b.label.replace(/^\w{3} /, '').replace(/ – \w{3} /, ' – '), n >= 0 ? n + ' day' + (n === 1 ? '' : 's') + ' to book' : '', lc ? 'updated ' + shortDay(lc.at) : 'watching'].filter(Boolean).join(' · ');
-      return '<button class="tstrip" data-act="tilesheet" data-v="trip" aria-label="Flight watch: ' + esc(t.title) + ', ' + gbp(b.price) + ' for ' + t.people + '">' +
-        '<span class="tsicon">' + svg(I.plane, 18) + '</span><span class="tsbody"><b>' + esc(t.title.split(',')[0]) + ' · ' + gbp(b.price) + ' for ' + t.people + '</b><small>' + esc(sub) + '</small></span>' + svg(I.chev, 16) + '</button>';
+      var priced = !!b.price, n = t.bookBy ? tripDaysTo(t.bookBy) : -1, lc = tripLastChange(t);
+      var sub = priced ? [b.label.replace(/^\w{3} /, '').replace(/ – \w{3} /, ' – '), n >= 0 ? n + ' day' + (n === 1 ? '' : 's') + ' to book' : '', lc ? 'updated ' + shortDay(lc.at) : 'watching'].filter(Boolean).join(' · ') : 'Watching · first price comes with Google’s next email';
+      var head = esc(t.title.split(',')[0]) + (priced ? ' · ' + gbp(b.price) + ' for ' + t.people : '');
+      return '<button class="tstrip" data-act="tilesheet" data-v="trip" data-id="' + esc(t.id) + '" aria-label="Flight watch: ' + esc(t.title) + (priced ? ', ' + gbp(b.price) + ' for ' + t.people : ', no price yet') + '">' +
+        '<span class="tsicon">' + svg(I.plane, 18) + '</span><span class="tsbody"><b>' + head + '</b><small>' + esc(sub) + '</small></span>' + svg(I.chev, 16) + '</button>';
     }).join('');
   }
   function tripWatching(t) {
     var lc = tripLastChange(t);
+    if (!(t.pairs || []).some(function (p) { return p.price; })) return '<div class="twatch">' + svg(I.bell, 16) + '<span><b>Waiting for the first price</b><small>Google Flights emails your EA when a price changes; the app shows it within 10 minutes.</small></span></div>';
     var line = lc ? 'Last change ' + shortDay(lc.at) + ': ' + lc.label + ' went ' + (lc.to < lc.from ? 'down' : 'up') + ' from ' + gbp(lc.from) + ' to ' + gbp(lc.to) + '.' : 'No price changes yet.';
     return '<div class="twatch">' + svg(I.bell, 16) + '<span><b>Google Flights is watching all four dates</b><small>It checks prices for you and emails your EA whenever one changes; the app updates within 10 minutes. ' + esc(line) + '</small></span></div>';
   }
@@ -2744,7 +2801,7 @@
     var eaMsgs = S.data.messages.slice().sort(function (a, b) { return String(a.ts).localeCompare(String(b.ts)); });
     var lastEa = eaMsgs[eaMsgs.length - 1];
     var waiting = lastEa && lastEa.from === 'me' && lastEa.status !== 'failed' && lastEa.status !== 'answered';
-    var html = ['<div class="bubbles">' + (msgs.length ? '' : '<div class="empty">I do everyday things straight away: reminders (just for you or for you both), the Family calendar, the shopping list, ticking off and moving jots, and answering questions about your history. For anything else I\u2019ll ask before passing it to your EA\u2019s next run. Type \u201chelp\u201d to see examples.</div>') + msgs.map(function (m) {
+    var html = ['<div class="bubbles">' + (msgs.length ? '' : '<div class="empty">' + (S.data.ai ? 'Ask me anything: your homes, plans, briefs, food, trips or the family files. I can add to the shopping list and set reminders too, and I look things up when you need live facts.' : 'I do everyday things straight away: reminders (just for you or for you both), the Family calendar, the shopping list, ticking off and moving jots, and answering questions about your history. For anything else I\u2019ll ask before passing it to your EA\u2019s next run. Type \u201chelp\u201d to see examples.') + '</div>') + msgs.map(function (m) {
       var att = (m.files || []).length ? '<div class="files">' + m.files.map(function (f) { return fileChip(f, false); }).join('') + '</div>' : '';
       var res = (m.results || []).length ? '<div class="results">' + m.results.map(function (h) {
         var x = d(h.date);
@@ -2753,10 +2810,10 @@
       var btns = (m.buttons || []).length ? (m.used ? '<div class="agused">' + svg(I.check, 14) + esc(m.used) + '</div>' : '<div class="agbtns">' + m.buttons.map(function (b, k) { return '<button class="btn small' + (k === 0 ? ' olive' : '') + '" data-act="ag" data-id="' + esc(m.id) + '" data-v="' + k + '">' + esc(b.label) + '</button>'; }).join('') + '</div>') : '';
       if (m.from === 'instant') return '<div class="bub ea instant"><div class="b">' + esc(m.text) + '</div>' + res + btns + '<span class="m">' + svg(I.spark, 12) + ' Instant · ' + esc(relWhen(m.ts)) + '</span></div>';
       var me = m.from !== 'ea';
-      var meta = me ? (m.instant ? 'You' : m.status === 'sending' ? 'Sending…' : m.status === 'failed' ? 'Not sent' : m.status === 'answered' ? 'Done by your EA' : 'For your EA \u00b7 ' + runWhen().replace(/^its /, '')) : ('From your EA' + (runLabel(m.ts) ? '’s ' + runLabel(m.ts) : ''));
+      var meta = me ? (m.instant || S.data.ai ? (m.status === 'sending' ? 'Sending…' : m.status === 'failed' ? 'Not sent' : 'You') : m.status === 'sending' ? 'Sending…' : m.status === 'failed' ? 'Not sent' : m.status === 'answered' ? 'Done by your EA' : 'For your EA \u00b7 ' + runWhen().replace(/^its /, '')) : ('From your EA' + (runLabel(m.ts) ? '’s ' + runLabel(m.ts) : ''));
       return '<div class="bub ' + (me ? 'me' : 'ea') + '">' + att + '<div class="b">' + esc(m.text) + '</div><span class="m">' + esc(meta) + ' · ' + esc(relWhen(m.ts)) +
         (m.status === 'failed' ? ' <button class="textbtn" data-act="retry" data-id="' + esc(m.id) + '">Try again</button>' : '') + '</span></div>';
-    }).join('') + (waiting ? '<div class="runnote">' + svg(I.snooze, 14) + ' Your EA picks up jobs at ' + runWhen() + '. Questions get an instant answer.</div>' : '') + '</div>',
+    }).join('') + (S.aiTyping ? '<div class="bub ea typing" aria-label="Your EA is typing"><div class="b"><span class="dots"><i></i><i></i><i></i></span></div></div>' : '') + (waiting && !S.data.ai ? '<div class="runnote">' + svg(I.snooze, 14) + ' Your EA picks up jobs at ' + runWhen() + '. Questions get an instant answer.</div>' : '') + '</div>',
     '<div class="chips wrap" aria-label="Suggestions">' + ['What\u2019s next?', 'What\u2019s on tomorrow?', 'What needs both of us?', 'Shopping list', 'What can you do?'].map(function (t) {
       return '<button class="fchip" data-act="suggest" data-v="' + esc(t) + '">' + esc(t) + '</button>';
     }).join('') + '</div>'];
@@ -2772,7 +2829,7 @@
       '<input type="file" id="file-input" class="sr" multiple accept="image/*,application/pdf,.pdf,.doc,.docx,.xls,.xlsx,.pptx,.txt,.csv" tabindex="-1" aria-hidden="true">' +
       '<button type="button" class="attach" data-act="attach" aria-label="Add a photo or document">' + svg(I.clip, 22) + '</button>' +
       '<label class="sr" for="chat-input">Message your EA</label>' +
-      '<input id="chat-input" enterkeyhint="send" placeholder="Message your EA\u2026" value="' + esc(S.draft) + '">' +
+      '<input id="chat-input" enterkeyhint="send" placeholder="' + (S.data.ai ? 'Ask anything\u2026' : 'Message your EA\u2026') + '" value="' + esc(S.draft) + '">' +
       '<button class="send" type="submit" aria-label="Send">' + svg(I.send, 20) + '</button></div></form>';
   }
 
@@ -3321,7 +3378,7 @@
         var m = S.data.messages.filter(function (x) { return x.id === id; })[0];
         if (m) {
           S.data.messages = S.data.messages.filter(function (x) { return x !== m; }); S.localMsgs = (S.localMsgs || []).filter(function (x) { return x !== m; });
-          sendToEA(/^Sent \d+ files?\.$/.test(m.text) && m.retryFiles ? '' : m.text, m.retryFiles || [], m.retryRef || null);
+          (S.data.ai ? sendToAI : sendToEA)(/^Sent \d+ files?\.$/.test(m.text) && m.retryFiles ? '' : m.text, m.retryFiles || [], m.retryRef || null);
         }
         break;
       case 'seg': S.seg = v; markSeen('intel'); render(); break;
