@@ -1242,3 +1242,121 @@ nav.tabs button[aria-current="page"],nav.tabs button[aria-selected="true"]{color
 .dots i{width:7px;height:7px;border-radius:50%;background:var(--muted);animation:blink 1.2s infinite}
 .dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}
 html.rm .dots i{animation:none}
+
+/* ═══════════════ v3.1 · "Home Garden" (owner's pick, 8 Dec) ═══════════════
+   Warm and personal: Young Serif headings, Nunito text, cream paper, clay, sage and sun,
+   ink-outlined "sticker" cards and a little garden on Today that grows as you tick things off. */
+@font-face{font-family:'Young Serif';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/youngserif.woff2) format('woff2')}
+@font-face{font-family:'Nunito';font-weight:200 1000;font-style:normal;font-display:swap;src:url(fonts/nunito.woff2) format('woff2')}
+:root{
+  --display:'Young Serif','Iowan Old Style',Georgia,serif;
+  --reading:'Nunito',ui-rounded,'SF Pro Rounded',-apple-system,system-ui,sans-serif;
+  --bg:#FBF3E4;--surface:#FFFDF8;--surfaceSolid:#FFFDF8;--surface2:#F3E8D3;--line:#E5D7BD;--hair:rgba(46,42,36,.10);
+  --ink:#2E2A24;--muted:#6B5636;--stk:#2E2A24;
+  --accent:#A94F2C;--onAccent:#FFF6EA;--accentSoft:#F6DCCD;--accentInk:#8A3B1E;
+  --olive:#4E6B3F;--oliveSoft:#E6EEDC;--gold:#85570F;--goldSoft:#F9E7BD;
+  --sky:#2F5D6E;--skySoft:#CFE3EA;--clay:#A94F2C;--claySoft:#F1C9B5;--sage:#A9BE95;--sun:#F2C66D;--sand:#F4E3C3;
+  --deep1:#56754A;--deep2:#4E6B3F;
+  --fab:#A94F2C;--onFab:#FFF6EA;--fabShadow:rgba(46,42,36,.25);
+  --shadow:0 10px 22px -16px rgba(110,90,58,.55);
+  --nav:#FFFDF8;--scrim:rgba(46,42,36,.45);
+  --toastBg:#2E2A24;--toastFg:#FBF3E4;
+}
+html.dark{
+  --bg:#1B1915;--surface:#26221B;--surfaceSolid:#26221B;--surface2:#2F2A21;--line:#3D362A;--hair:rgba(244,235,221,.08);
+  --ink:#F4EBDD;--muted:#D2C4AA;--stk:#000000;
+  --accent:#E8916A;--onAccent:#1B1915;--accentSoft:#3E271C;--accentInk:#F4B596;
+  --olive:#B4C9A0;--oliveSoft:#27301F;--gold:#F2C66D;--goldSoft:#3A3020;
+  --sky:#A6CCDA;--skySoft:#1D2E34;--clay:#E8916A;--claySoft:#3E271C;--sage:#6F8A5E;--sun:#E0B45C;--sand:#2A251C;
+  --deep1:#3E5532;--deep2:#2E4025;
+  --fab:#E8916A;--onFab:#1B1915;
+  --shadow:0 10px 22px -14px rgba(0,0,0,.7);
+  --nav:#211E18;--scrim:rgba(0,0,0,.6);
+  --toastBg:#F4EBDD;--toastFg:#1B1915;
+}
+html.hc{--muted:#3B2E1C;--line:#8C7A5C}
+html.dark.hc{--muted:#EFE5D3;--line:#7A6E5A}
+body{font-family:var(--reading)}
+#app::before{display:none}
+h1,.nx-t,.h2,.verse p,.cq,.quote p{font-family:var(--display);font-weight:400!important;font-style:normal!important}
+html.f-sans h1,html.f-easy h1{font-family:inherit;font-weight:800!important}
+
+/* sticker cards: ink outline + offset shadow on the things you act on */
+.card,.list,.top3,.yourday,.empty{background:var(--surface);border:2px solid var(--stk);border-radius:22px;box-shadow:3px 3px 0 var(--stk)}
+.empty{border-style:dashed;box-shadow:none}
+.askbar{background:var(--surface);border:2px solid var(--stk);box-shadow:3px 3px 0 var(--stk);color:var(--muted);font-weight:700}
+.tile2{border:2px solid var(--stk);box-shadow:3px 3px 0 var(--stk);border-radius:22px}
+.btn.primary,.btn.big.primary{background:var(--accent);color:var(--onAccent);border:2px solid var(--stk);box-shadow:2px 2px 0 var(--stk);font-weight:800}
+.btn{font-weight:800}
+
+/* Today's tiles in garden colours */
+.verse{background:var(--surface);position:relative;overflow:visible}
+.verse::before{content:"";position:absolute;left:50%;top:-8px;width:56px;height:14px;margin-left:-28px;background:rgba(242,198,109,.8);transform:rotate(3deg);border-radius:2px;pointer-events:none}
+.verse .lbl,.verse small{color:var(--olive)}
+.next{background:var(--surface)}
+.calm2{background:var(--deep2);color:#FBF3E4;border-color:var(--stk)}
+.grat2{background:var(--sun);color:#2E2A24}
+.grat2 .lbl,.grat2 a,.grat2 .note,.grat2 button.link{color:#5A3E0A}
+html.dark .grat2{background:#4A3B18;color:#F9E7BD}
+html.dark .grat2 .lbl,html.dark .grat2 a,html.dark .grat2 .note,html.dark .grat2 button.link{color:#F2C66D}
+.water2{background:var(--skySoft)}
+.food2{background:var(--claySoft)}
+.grow2{background:var(--oliveSoft)}
+
+/* header: a sand band; on Today a small garden grows along its bottom edge */
+header.top{background:var(--bg)}
+header.top.garden-on{background:var(--sand);padding-bottom:22px;overflow:hidden}
+header.top .hhelp,header.top .avatar{border:2px solid var(--stk);box-shadow:2px 2px 0 var(--stk)}
+.garden{position:absolute;left:0;right:0;bottom:0;height:30px;pointer-events:none;z-index:0}
+.garden svg{position:absolute;left:0;bottom:0;width:100%;height:30px}
+header.top.garden-on > *:not(.garden):not(.gsun){position:relative;z-index:1}
+.gsun{position:absolute;right:112px;top:calc(env(safe-area-inset-top,0px) + 8px);width:34px;height:34px;border-radius:50%;background:var(--sun);opacity:.9;pointer-events:none}
+.gsun::after{content:"";position:absolute;inset:-7px;border-radius:50%;border:2px dashed var(--sun)}
+.gflow{transform-origin:50% 100%;animation:grow .6s var(--spring) both}
+@keyframes grow{from{transform:scaleY(0)}to{transform:none}}
+html.rm .gflow{animation:none}
+@media (prefers-reduced-motion:reduce){.gflow{animation:none}}
+
+/* tab bar and Jot */
+nav.tabs{background:var(--nav);border-top:2px solid var(--stk);box-shadow:none}
+nav.tabs button{color:var(--muted);font-weight:800}
+nav.tabs button[aria-current="page"]{background:var(--sage);color:#2E2A24}
+html.dark nav.tabs button[aria-current="page"]{color:#F4EBDD}
+.fab.fab2{background:var(--fab);color:var(--onFab);border:2px solid var(--stk);box-shadow:3px 3px 0 var(--stk)}
+.badge{background:var(--accent);color:var(--onAccent);border:2px solid var(--nav)}
+
+/* houses */
+.hcard{border:2px solid var(--stk)!important;box-shadow:4px 4px 0 var(--stk)!important;border-radius:24px!important;background:var(--surface)!important}
+.chip,.hchip{font-weight:800}
+
+/* sheets and chat */
+.sheet{background:var(--bg);border:2px solid var(--stk);border-bottom:0}
+.bub.ea .b{background:var(--surface);border:2px solid var(--stk);box-shadow:2px 2px 0 var(--stk)}
+.bub.me .b{background:var(--accent);color:var(--onAccent)}
+.composer{background:var(--nav);border-top:2px solid var(--stk)}
+.toast{background:var(--toastBg);color:var(--toastFg);border-radius:18px}
+/* Young Serif runs wide: slightly smaller display sizes on the Today tiles so everything still fits one screen */
+header.top.garden-on{padding-bottom:16px}
+.garden,.garden svg{height:24px}
+.gsun{right:auto;left:auto;top:auto;bottom:6px;right:26px;width:20px;height:20px;z-index:0}
+.gsun::after{inset:-5px}
+.verse p{font-size:.86rem;line-height:1.3}
+.nx-t{font-size:1.12rem;line-height:1.2}
+.calm2 .ctext{font-size:.84rem;line-height:1.3}
+.gq2{font-size:.84rem;line-height:1.3}
+.calm2,.grat2{min-height:176px}
+.food2 .nm,.food2 b{font-size:1rem}
+header.top.garden-on{padding-bottom:12px}
+.verse p{font-size:.82rem;line-height:1.28}
+.calm2 .ctext,.gq2{font-size:.8rem;line-height:1.28}
+.nx-t{font-size:1.06rem}
+.bento{gap:7px}
+header.top.garden-on{padding-bottom:24px}
+.garden,.garden svg{height:22px}
+.gsun{display:none}
+html.dark .garden svg{opacity:.85}
+header.top.garden-on{padding-bottom:18px}
+main:has(> .bento){gap:8px}
+.bento{gap:6px}
+main:has(> .bento) .askbar{min-height:48px}
+.askw{background:var(--surface);border:2px solid var(--stk);box-shadow:3px 3px 0 var(--stk)}

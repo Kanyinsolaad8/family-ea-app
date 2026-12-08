@@ -4,7 +4,7 @@
 
   var CFG = window.FEA_CONFIG || {};
   var PEOPLE = CFG.PEOPLE || { ayo: 'Ayo', itunu: 'Itunu' };
-  var VERSION = '3.0.0';
+  var VERSION = '3.1.0';
   var PENDING_MS = 5000;
 
   /* ───────── helpers ───────── */
@@ -974,11 +974,23 @@
   function header() {
     var titles = { today: greeting() + ', ' + S.name, lists: 'Lists', houses: 'House search', plan: 'Plan ahead', intel: 'Intel & migration', history: 'History', ask: 'Ask your EA' };
     var me = owner(S.person);
-    return '<header class="top"><div class="top-row"><div style="min-width:0">' +
+    var gardenOn = S.tab === 'today';
+    return '<header class="top' + (gardenOn ? ' garden-on' : '') + '">' + (gardenOn ? garden() : '') + '<div class="top-row"><div style="min-width:0">' +
       '<h1>' + esc(titles[S.tab] || '') + '</h1></div>' +
       '<div class="hbtns"><button class="hhelp" data-act="help" aria-label="Help: how to use the app">?</button>' + 
       '<button class="avatar ' + me.cls + '" data-act="settings" aria-label="Your settings and accessibility">' + esc(me.short) + '<span class="cog">' + svg(I.cog, 12) + '</span></button></div></div>' +
       '<div class="sync" id="sync">' + syncInner() + '</div></header>';
+  }
+  // Today's little garden: hills along the header's edge, one flower for each thing done today (up to 7), a sprout before the first.
+  function garden() {
+    var n = Math.min(9, Math.max(0, S.data.doneToday || 0)), cols = ['#C8643B', '#9CC3D2', '#F1C9B5', '#F2C66D'], f = '';
+    for (var k = 0; k < n; k++) {
+      var x = 22 + k * 16;
+      f += '<g class="gflow" style="animation-delay:' + (k * 60) + 'ms"><path d="M' + x + ' 22V11" stroke="#3E5532" stroke-width="2" stroke-linecap="round"/><circle cx="' + x + '" cy="8" r="4.5" fill="' + cols[k % 4] + '" stroke="#2E2A24" stroke-width="1.4"/><circle cx="' + x + '" cy="8" r="1.6" fill="#F2C66D"/></g>';
+    }
+    if (!n) f = '<g class="gflow"><path d="M22 22v-8" stroke="#3E5532" stroke-width="2" stroke-linecap="round"/><path d="M22 16c-5 0-7-3-7-6 4 0 7 2 7 6zM22 14c4 0 7-2 7-6-4 0-7 2-7 6z" fill="#5E7D4D" stroke="#2E2A24" stroke-width="1.2"/></g>';
+    return '<div class="garden" aria-hidden="true"><svg viewBox="0 0 390 22" preserveAspectRatio="xMinYMax slice">' +
+      '<path d="M0 16c60-10 120-10 190-4s130 6 200-2v12H0z" fill="#A9BE95"/><path d="M0 20c80-6 150-6 220-2s120 3 170 0v4H0z" fill="#7C9A6B"/>' + f + '</svg></div>';
   }
   function unreadCount() { return S.data.messages.filter(function (m) { return m.from === 'ea' && m.ts > (S.chatSeen || ''); }).length; }
   function syncInner() {
