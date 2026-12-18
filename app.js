@@ -15,7 +15,7 @@
     Object.keys(res).forEach(function (f) { var v = res[f]; if (!ignore[f] && Array.isArray(v)) v.forEach(function (x) { if (x && typeof x === 'object') ['for', 'from', 'addedBy', 'tickedBy', 'person', 'owner'].forEach(function (p) { add(x[p]); }); }); });
     var next = {}; Object.keys(seen).forEach(function (k) { next[k] = (k === res.person && res.name) || cap(k); }); PEOPLE = next;
   }
-  var VERSION = '3.1.2';
+  var VERSION = '3.2.0';
   var PENDING_MS = 5000;
 
   /* ───────── helpers ───────── */
@@ -1619,6 +1619,7 @@
     var an = (S.data.appleNew || []).length;
     if (an) out.push('<button class="notice t-in" data-act="tilesheet" data-v="apple">' + svg(I.bell, 16) + '<span><b>From Apple Reminders \u00b7 ' + an + ' new</b><small>Check where they went</small></span>' + svg(I.chev, 16) + '</button>');
     var tn = tripNews(); if (tn) out.push('<button class="notice t-in" data-act="tilesheet" data-v="trip" data-id="' + esc(tn.t.id) + '">' + svg(I.plane, 16) + '<span><b>Flights got cheaper \u00b7 ' + gbp(tn.p.price) + ' for ' + tn.t.people + '</b><small>' + esc(tn.t.title.split(',')[0] + ', ' + tn.p.label) + '</small></span>' + svg(I.chev, 16) + '</button>');
+    csLoad(); var cn = csNotice(); if (cn) out.push(cn);
     if (lookBackCard()) out.push('<button class="notice t-in" data-act="tilesheet" data-v="lookback">' + svg(I.history, 16) + '<span><b>Your week, looking back</b><small>Grateful and didn’t-like lines, only you</small></span>' + svg(I.chev, 16) + '</button>');
     return out.join('');
   }
@@ -2619,13 +2620,15 @@
   }
 
   function intel() {
+    csLoad();
     var mod = S.seg === 'mig' ? 'migration' : 'intel';
     var list = items(mod).sort(function (a, b) { return a.status === 'read' ? 1 : b.status === 'read' ? -1 : String(b.created).localeCompare(String(a.created)); });
     var unread = function (m) { return items(m).filter(function (i) { return i.status === 'open'; }).length; };
-    var html = [askBar(), '<div class="seg segstrong" role="tablist" aria-label="Brief">' + [['mine', 'Yours', unread('intel')], ['mig', 'Migration', unread('migration')]].map(function (s) {
+    var html = [askBar(), '<div class="seg segstrong" role="tablist" aria-label="Brief">' + [['mine', 'Yours', unread('intel')], ['mig', 'Migration', unread('migration')], ['cap', 'Capitol', csMy().start ? csOpenOrders().length : csNewMoves().length]].map(function (s) {
       return '<button role="tab" aria-selected="' + (S.seg === s[0]) + '" data-act="seg" data-v="' + s[0] + '">' + s[1] + (s[2] ? ' <span class="segn">' + s[2] + '</span>' : '') + '</button>';
     }).join('') + '</div>',
     '<div class="note">' + (mod === 'migration' ? 'Sensitive. Alerts only say there\u2019s an update, never what it is.' : 'Your briefs, plus anything shared. Each person’s own briefs stay private to them.') + '</div>', lastCheckLine(mod)];
+    if (S.seg === 'cap') return html.slice(0, 2).concat(csView());
     if (!list.length) html.push('<div class="empty">Nothing new. Briefs arrive Mon and Thu at 09:00.</div>');
     list.forEach(function (i) {
       var x = i.data || {}, rag = x.rag || 'note', read = i.status === 'read', url = safeUrl(x.url);
@@ -2641,6 +2644,208 @@
         '<button class="btn ' + (read ? '' : 'good') + '" data-act="read" data-id="' + esc(i.id) + '" aria-pressed="' + read + '">' + (read ? 'Mark unread' : svg(I.check, 16) + 'Mark read') + '</button></div></article>');
     });
     return html;
+  }
+
+  /* ───────── Capitol Signal: the £500 paper test, and your own portfolio beside it ─────────
+     Reads the public paper-test file from GitHub. Your holdings and settings stay on this phone only:
+     they are never sent to your EA, GitHub or anyone else. */
+  var CS_URL = 'https://raw.githubusercontent.com/Kanyinsolaad8/capitol-signal/main/state/portfolio.json';
+  var CS_SITE = 'https://kanyinsolaad8.github.io/capitol-signal/';
+  var CS_LABEL = { filtered: 'Your filtered rules', copy: 'Plain copy', sp500: 'S&P 500' };
+  var csBusy = false;
+  function csData() { return S.cs || (S.cs = LS.get('fea.cs.data', null)); }
+  function csMy() { return S.csMy || (S.csMy = LS.get('fea.cs.my', { strat: 'filtered', sleeve: 500, holdings: [], cash: 0, done: {}, snaps: [] })); }
+  function csSave() { LS.set('fea.cs.my', S.csMy); }
+  function csLoad(force) {
+    var d = csData();
+    if (csBusy || (!force && d && Date.now() - (d._at || 0) < 10 * 60000)) return;
+    csBusy = true;
+    fetch(CS_URL + '?t=' + Math.floor(Date.now() / 60000), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('cs'); return r.json(); }).then(function (j) {
+      if (!j || !j.strategies) throw new Error('cs');
+      var keep = { _at: Date.now(), start_date: j.start_date, start_gbp: j.start_gbp, last_run: j.last_run, fx: j.fx_gbpusd || 1.27, history: j.history || [], strategies: {} };
+      Object.keys(j.strategies).forEach(function (k) {
+        var s = j.strategies[k], pos = {};
+        Object.keys(s.positions || {}).forEach(function (t) { var p = s.positions[t]; pos[t] = { shares: p.shares, price: p.price, entry: p.entry_price, cost: p.cost_gbp, since: p.entry_date, why: p.reason }; });
+        keep.strategies[k] = { cash: s.cash_gbp || 0, positions: pos, ledger: s.ledger || [] };
+      });
+      S.cs = keep; LS.set('fea.cs.data', keep); S.csErr = false;
+    }).catch(function () { S.csErr = true; }).then(function () {
+      csBusy = false;
+      if (S.mode === 'app' && (S.tab === 'today' || S.tab === 'intel')) render();
+    });
+  }
+  function csNow(k) { var d = csData(), h = d && d.history && d.history[d.history.length - 1]; return h ? +h[k] || 0 : 0; }
+  function csOn(k, day) { var d = csData(), v = 0; ((d && d.history) || []).forEach(function (h) { if (h.date <= day) v = +h[k] || v; }); return v || (d ? d.start_gbp : 500); }
+  function pct(a, b) { return b ? (a / b - 1) * 100 : 0; }
+  function sgn(n, dp) { var r = (+n || 0).toFixed(dp == null ? 1 : dp); return (n > 0 ? '+' : n < 0 ? '\u2212' : '') + r.replace('-', ''); }
+  function gbp2(n) { n = +n || 0; return (n < 0 ? '\u2212' : '') + '£' + Math.abs(n).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function updown(n) { return n > 0.0001 ? 'cs-up' : n < -0.0001 ? 'cs-down' : ''; }
+  function csValue(p, fx) { return p.shares * p.price / fx; }
+
+  // Simulated orders for your sleeve: the paper test's moves, scaled to the amount you chose.
+  function csOrders() {
+    var d = csData(), m = csMy(); if (!d || !m.start) return [];
+    var s = d.strategies[m.strat]; if (!s) return [];
+    var scale = m.sleeve / (m.base || csOn(m.strat, m.start)), out = [];
+    (m.init || []).forEach(function (o) { out.push({ key: m.start + '|JOIN|' + o.t, date: m.start, action: 'BUY', t: o.t, gbp: o.gbp, price: o.price, why: 'Starting position: match the paper test’s current holdings' }); });
+    s.ledger.forEach(function (e) {
+      if (e.date <= m.start) return;
+      var held = s.positions[e.ticker];
+      out.push({ key: e.date + '|' + e.action + '|' + e.ticker, date: e.date, action: e.action, t: e.ticker, gbp: e.gbp * scale, price: e.price, why: e.reason || '', all: e.action === 'SELL', held: !!held });
+    });
+    return out.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+  }
+  function csOpenOrders() { var m = csMy(); return csOrders().filter(function (o) { return !m.done[o.key]; }); }
+  function csNewMoves() {
+    var d = csData(); if (!d) return [];
+    var seen = LS.get('fea.cs.seen', ''), s = d.strategies[csMy().strat] || d.strategies.filtered;
+    if (!seen) { LS.set('fea.cs.seen', d.last_run || todayKey()); return []; }
+    return ((s && s.ledger) || []).filter(function (e) { return e.date > seen; });
+  }
+  function csNotice() {
+    var n = csNewMoves(), o = csMy().start ? csOpenOrders().length : 0;
+    if (!n.length && !o) return '';
+    var t = n.length ? n.length + ' new ' + (n.length === 1 ? 'move' : 'moves') + ': ' + n.slice(-3).map(function (e) { return (e.action === 'BUY' ? 'bought ' : 'sold ') + e.ticker; }).join(', ') : o + ' simulated ' + (o === 1 ? 'order' : 'orders') + ' to check';
+    return '<button class="notice t-in" data-act="go" data-v="intel:cap">' + svg(I.spark, 16) + '<span><b>Capitol Signal</b><small>' + esc(t) + '</small></span>' + svg(I.chev, 16) + '</button>';
+  }
+
+  // Your holdings: prices are filled in automatically when the paper test holds the same stock, otherwise the one you typed.
+  function csHoldPrice(h) {
+    var d = csData();
+    if (d && h.cur === 'USD') { var hit = null; ['filtered', 'copy', 'sp500'].forEach(function (k) { var p = d.strategies[k] && d.strategies[k].positions[h.t]; if (p && !hit) hit = p.price; }); if (hit) return { price: hit, auto: true }; }
+    return { price: +h.price || 0, auto: false };
+  }
+  function csHoldGbp(h) { var d = csData(), fx = d ? d.fx : 1.27, p = csHoldPrice(h).price; return h.cur === 'USD' ? h.units * p / fx : h.units * p; }
+  function csTotal() { var m = csMy(); return m.holdings.reduce(function (a, h) { return a + csHoldGbp(h); }, 0) + (+m.cash || 0); }
+  function csSnap() {
+    var m = csMy(), t = csTotal(), day = todayKey(); if (!m.holdings.length && !m.cash) return;
+    m.snaps = (m.snaps || []).filter(function (x) { return x.d !== day; }); m.snaps.push({ d: day, v: Math.round(t * 100) / 100 }); m.snaps = m.snaps.slice(-400); csSave();
+  }
+
+  function csView() {
+    var d = csData(), m = csMy(), html = [];
+    csLoad();
+    if (!d) return [S.csErr ? '<div class="empty">Couldn’t reach Capitol Signal. Check your connection and try again.<br><button class="btn small" data-act="csreload" style="margin-top:10px">Try again</button></div>' : '<div class="empty">Loading Capitol Signal…</div>'];
+    LS.set('fea.cs.seen', d.last_run || todayKey());
+    var fx = d.fx, start = d.start_date, sd = dayLabel(start + 'T12:00:00'), up = d.last_run ? dayLabel(d.last_run + 'T12:00:00') : '';
+    // 1. The £500 test
+    html.push('<section class="card pad stack" aria-label="The £500 paper test"><div class="row-between"><span class="h2">£500 paper test since ' + esc(sd) + '</span><a class="textbtn" href="' + CS_SITE + '" target="_blank" rel="noopener">Full app ' + svg(I.ext, 13) + '</a></div>' +
+      ['filtered', 'copy', 'sp500'].map(function (k) {
+        var v = csNow(k), r = pct(v, d.start_gbp);
+        return '<div class="cs-line"><span>' + esc(CS_LABEL[k]) + '</span><b>' + gbp2(v) + '</b><span class="cs-r ' + updown(r) + '">' + sgn(r) + '%</span></div>';
+      }).join('') + '<div class="note pnote">Updated ' + esc(up) + '. Paper money only.' + (S.csErr ? ' Showing the last saved copy.' : '') + '</div></section>');
+    // 2. Holdings and moves, for the rules you follow
+    var sk = m.strat, s = d.strategies[sk] || { positions: {}, ledger: [] };
+    html.push('<div class="seg" role="tablist" aria-label="Rules">' + [['filtered', 'Filtered rules'], ['copy', 'Plain copy']].map(function (x) {
+      return '<button role="tab" aria-selected="' + (sk === x[0]) + '" data-act="csstrat" data-v="' + x[0] + '">' + x[1] + '</button>';
+    }).join('') + '</div>');
+    var pos = Object.keys(s.positions);
+    html.push('<section class="card pad stack" aria-label="Holdings"><span class="h2">Holding now · ' + pos.length + '</span>' + (pos.length ? pos.map(function (t) {
+      var p = s.positions[t], r = pct(p.price, p.entry);
+      return '<div class="cs-line"><span><b>' + esc(t) + '</b> <small class="note">since ' + esc(dayLabel(p.since + 'T12:00:00')) + '</small></span><b>' + gbp2(csValue(p, fx)) + '</b><span class="cs-r ' + updown(r) + '">' + sgn(r) + '%</span></div>';
+    }).join('') : '<div class="note">All in cash.</div>') + '</section>');
+    var moves = s.ledger.slice(-8).reverse();
+    html.push('<section class="card pad stack" aria-label="Latest moves"><span class="h2">Latest moves</span>' + moves.map(function (e) {
+      return '<div class="cs-move"><span class="tag ' + (e.action === 'BUY' ? 'cs-buy' : 'cs-sell') + '">' + (e.action === 'BUY' ? 'Buy' : 'Sell') + '</span><div><b>' + esc(e.ticker) + '</b> · ' + gbp2(e.gbp) + ' · ' + esc(dayLabel(e.date + 'T12:00:00')) +
+        (e.pnl_pct != null ? ' · <span class="' + updown(e.pnl_pct) + '">' + sgn(e.pnl_pct) + '%</span>' : '') + '<div class="note" style="font-size:.8125rem">' + esc(e.reason || '') + '</div></div></div>';
+    }).join('') + '</section>');
+    // 3. You vs Capitol Signal
+    html.push.apply(html, csMine(d, m));
+    html.push('<div class="note pnote" style="margin-top:4px">Research aid, not financial advice. Simulated orders follow your own Capitol Signal rules; nothing is sent to a broker. Your holdings are saved only on this phone.</div>');
+    return html;
+  }
+
+  function csMine(d, m) {
+    var out = [], fx = d.fx, total = csTotal();
+    // Your holdings
+    var rows = m.holdings.map(function (h, ix) {
+      var pr = csHoldPrice(h), v = csHoldGbp(h), share = total ? v / total * 100 : 0;
+      return '<div class="cs-line"><span><b>' + esc(h.t) + '</b> <small class="note">' + esc(String(h.units)) + ' × ' + (h.cur === 'USD' ? '$' : '£') + esc((+pr.price).toFixed(2)) + (pr.auto ? ' (auto)' : '') + '</small></span><b>' + gbp2(v) + '</b><span class="cs-r">' + share.toFixed(0) + '%</span>' +
+        '<button class="textbtn" data-act="csdel" data-v="' + ix + '" aria-label="Remove ' + esc(h.t) + '">' + svg(I.x, 14) + '</button></div>';
+    }).join('') + (+m.cash ? '<div class="cs-line"><span><b>Cash</b></span><b>' + gbp2(m.cash) + '</b><span class="cs-r">' + (total ? (m.cash / total * 100).toFixed(0) : 0) + '%</span><span></span></div>' : '');
+    out.push('<section class="card pad stack" aria-label="Your portfolio"><div class="row-between"><span class="h2">Your portfolio · ' + gbp2(total) + '</span><span class="note" style="font-size:.75rem">Only on this phone</span></div>' +
+      (rows || '<div class="note">Add what you hold to compare it with Capitol Signal. Type the price you see in your app; US stocks the paper test holds update by themselves.</div>') +
+      '<form class="cs-form" id="cs-hold-form" autocomplete="off">' +
+      '<input id="cs-t" placeholder="Ticker, e.g. VUSA" maxlength="12" aria-label="Ticker">' +
+      '<input id="cs-u" inputmode="decimal" placeholder="Units" aria-label="Units">' +
+      '<input id="cs-p" inputmode="decimal" placeholder="Price" aria-label="Price per unit">' +
+      '<select id="cs-c" aria-label="Currency"><option value="GBP">£</option><option value="USD">$</option></select>' +
+      '<button class="btn small primary" type="submit">Add</button></form>' +
+      '<form class="cs-form" id="cs-cash-form" autocomplete="off"><input id="cs-cash" inputmode="decimal" placeholder="Cash £ (now ' + esc((+m.cash || 0).toFixed(2)) + ')" aria-label="Cash in pounds"><button class="btn small" type="submit">Set cash</button></form>' +
+      '<div class="note" style="font-size:.75rem">Typing a ticker you already added updates it.</div></section>');
+    // The sleeve: how much follows Capitol Signal
+    var sk = m.strat, now = csNow(sk), back = pct(now, d.start_gbp), spr = pct(csNow('sp500'), d.start_gbp);
+    var head = '<section class="card pad stack cs-vs" aria-label="You vs Capitol Signal"><span class="h2">You vs Capitol Signal</span>';
+    if (!m.start) {
+      out.push(head + '<div class="note">Pick how much of your money would follow ' + esc(CS_LABEL[sk].toLowerCase()) + '. From today you get a simulated buy or sell order each time the paper test moves, sized to that amount.</div>' +
+        '<div class="cs-line"><span>Had you started on ' + esc(dayLabel(d.start_date + 'T12:00:00')) + '</span><b>' + gbp2(500 * (1 + back / 100)) + '</b><span class="cs-r ' + updown(back) + '">' + sgn(back) + '%</span></div>' +
+        '<div class="cs-line"><span>Same £500 in the S&P 500</span><b>' + gbp2(500 * (1 + spr / 100)) + '</b><span class="cs-r ' + updown(spr) + '">' + sgn(spr) + '%</span></div>' +
+        '<form class="cs-form" id="cs-start-form" autocomplete="off"><input id="cs-sleeve" inputmode="decimal" value="' + esc(String(m.sleeve || 500)) + '" aria-label="Amount to follow, in pounds"><button class="btn small primary" type="submit">Start following</button></form></section>');
+      return out;
+    }
+    var base = m.base || csOn(sk, m.start), sleeveNow = m.sleeve * now / base, gain = sleeveNow - m.sleeve, share = total ? m.sleeve / total * 100 : 0;
+    var spNow = m.sleeve * csNow('sp500') / (m.spBase || csOn('sp500', m.start));
+    var whole = total ? gain / total * 100 : 0;
+    var lines = '<div class="cs-line"><span>Your £' + esc(String(m.sleeve)) + ' sleeve since ' + esc(dayLabel(m.start + 'T12:00:00')) + '</span><b>' + gbp2(sleeveNow) + '</b><span class="cs-r ' + updown(gain) + '">' + sgn(pct(sleeveNow, m.sleeve)) + '%</span></div>' +
+      '<div class="cs-line"><span>Same money in the S&P 500</span><b>' + gbp2(spNow) + '</b><span class="cs-r ' + updown(spNow - m.sleeve) + '">' + sgn(pct(spNow, m.sleeve)) + '%</span></div>';
+    var snaps = m.snaps || [], first = snaps.filter(function (x) { return x.d >= m.start; })[0];
+    if (first && snaps.length > 1 && first.v) { var mr = pct(snaps[snaps.length - 1].v, first.v); lines += '<div class="cs-line"><span>Your portfolio (your prices)</span><b>' + gbp2(snaps[snaps.length - 1].v) + '</b><span class="cs-r ' + updown(mr) + '">' + sgn(mr) + '%</span></div>'; }
+    var impact = total ? '<div class="note">' + (share > 100 ? 'The sleeve is bigger than the holdings you’ve added (' + gbp2(total) + '), so add the rest to see the full picture.' : 'The sleeve is ' + share.toFixed(0) + '% of your portfolio.') + ' So far it has moved your whole portfolio by <b class="' + updown(whole) + '">' + sgn(whole, 2) + '%</b> (' + gbp2(gain) + ').</div>' : '<div class="note">Add your holdings above to see the effect on your whole portfolio.</div>';
+    // Overlap: stocks you already own that the sleeve also holds
+    var s = d.strategies[sk], over = m.holdings.filter(function (h) { return s.positions[h.t]; }).map(function (h) {
+      var mine = csHoldGbp(h), via = csValue(s.positions[h.t], fx) * m.sleeve / base, after = total ? (mine + via) / total * 100 : 0;
+      return '<li><b>' + esc(h.t) + '</b>: you hold ' + gbp2(mine) + '; with the sleeve it becomes ' + after.toFixed(0) + '% of your money.</li>';
+    });
+    out.push(head + lines + impact + (over.length ? '<div class="note"><b>Overlap</b><ul class="cs-ul">' + over.join('') + '</ul></div>' : '') +
+      '<div class="btns"><button class="btn small" data-act="cssleeve">Change amount</button><button class="btn small" data-act="csstop">Stop following</button></div></section>');
+    // Orders
+    var orders = csOrders(), open = orders.filter(function (o) { return !m.done[o.key]; });
+    out.push('<section class="card pad stack" aria-label="Simulated orders"><div class="row-between"><span class="h2">Simulated orders · ' + open.length + ' to check</span></div>' +
+      (orders.length ? orders.slice(0, 20).map(function (o) {
+        var done = !!m.done[o.key], sh = o.price ? o.gbp * fx / o.price : 0, held = m.holdings.filter(function (h) { return h.t === o.t; })[0];
+        var what = o.action === 'BUY' ? 'Buy ' + gbp2(o.gbp) + ' of ' + o.t + (sh ? ' (about ' + sh.toFixed(sh < 1 ? 4 : 2) + ' shares at $' + (+o.price).toFixed(2) + ')' : '')
+          : 'Sell all ' + o.t + ' in the sleeve (about ' + gbp2(o.gbp) + ')';
+        return '<div class="cs-move' + (done ? ' cs-done' : '') + '"><span class="tag ' + (o.action === 'BUY' ? 'cs-buy' : 'cs-sell') + '">' + (o.action === 'BUY' ? 'Buy' : 'Sell') + '</span><div><b>' + esc(what) + '</b>' +
+          '<div class="note" style="font-size:.8125rem">' + esc(dayLabel(o.date + 'T12:00:00')) + ' · ' + esc(o.why) + (held ? ' · You already hold ' + esc(held.t) + ' outside the sleeve.' : '') + '</div>' +
+          '<button class="textbtn" data-act="csdone" data-v="' + esc(o.key) + '" aria-pressed="' + done + '">' + (done ? 'Mark not done' : svg(I.check, 14) + ' Mark done') + '</button></div></div>';
+      }).join('') : '<div class="note">No orders yet. The next time the paper test buys or sells, the matching order for your sleeve shows here.</div>') + '</section>');
+    return out;
+  }
+
+  function csNum(id) { var el = document.getElementById(id), v = el ? String(el.value).replace(/[£$,\s]/g, '') : ''; return v === '' ? NaN : +v; }
+  function csClick(act, id, v) {
+    var m = csMy(), d = csData();
+    switch (act) {
+      case 'csreload': csLoad(true); render(); return true;
+      case 'csstrat': if (m.start && v !== m.strat) { toast('Stop following first to switch rules.'); return true; } m.strat = v; csSave(); render(); return true;
+      case 'csdel': m.holdings.splice(+v, 1); csSave(); csSnap(); render(); return true;
+      case 'csdone': if (m.done[v]) delete m.done[v]; else m.done[v] = new Date().toISOString(); csSave(); render(); return true;
+      case 'csstop': m.start = null; m.init = []; m.done = {}; m.base = null; m.spBase = null; csSave(); render(); toast('Stopped following. Your holdings are kept.'); return true;
+      case 'cssleeve':
+        m.start = null; m.init = []; m.done = {}; csSave(); render(); toast('Set a new amount, then tap Start following.'); return true;
+    }
+    return false;
+  }
+  function csSubmit(fid) {
+    var m = csMy(), d = csData();
+    if (fid === 'cs-hold-form') {
+      var t = (document.getElementById('cs-t').value || '').trim().toUpperCase().replace(/[^A-Z0-9.\-]/g, '').slice(0, 12), u = csNum('cs-u'), p = csNum('cs-p'), c = document.getElementById('cs-c').value === 'USD' ? 'USD' : 'GBP';
+      if (!t || !(u > 0)) { toast('Add a ticker and how many units you hold.'); return true; }
+      var h = { t: t, units: u, price: p > 0 ? p : 0, cur: c, at: todayKey() };
+      if (!(h.price > 0) && !csHoldPrice(h).auto) { toast('Add the price you see for ' + t + '.'); return true; }
+      var ix = -1; m.holdings.forEach(function (x, k) { if (x.t === t) ix = k; });
+      if (ix > -1) m.holdings[ix] = h; else m.holdings.push(h);
+      csSave(); csSnap(); render(); toast(ix > -1 ? t + ' updated.' : t + ' added.'); return true;
+    }
+    if (fid === 'cs-cash-form') { var cash = csNum('cs-cash'); if (!(cash >= 0)) { toast('Type the cash amount in pounds.'); return true; } m.cash = cash; csSave(); csSnap(); render(); return true; }
+    if (fid === 'cs-start-form') {
+      var amt = csNum('cs-sleeve'); if (!(amt > 0) || !d) { toast('Type the amount to follow, in pounds.'); return true; }
+      var s = d.strategies[m.strat], day = d.last_run || todayKey(), base = csNow(m.strat) || d.start_gbp, scale = amt / base;
+      m.sleeve = Math.round(amt * 100) / 100; m.start = day; m.base = base; m.spBase = csNow('sp500') || d.start_gbp; m.done = {};
+      m.init = Object.keys(s.positions).map(function (k) { var p = s.positions[k]; return { t: k, gbp: csValue(p, d.fx) * scale, price: p.price }; });
+      csSave(); csSnap(); render(); toast('Following ' + CS_LABEL[m.strat].toLowerCase() + ' with ' + gbp2(amt) + '.'); return true;
+    }
+    return false;
   }
 
   function attachBtn(i) {
@@ -3383,6 +3588,7 @@
     if (houseClick(act, id, v, el)) return;
     if (guideClick(act, v)) return;
     if (appleClick(act, id, v)) return;
+    if (csClick(act, id, v)) return;
     switch (act) {
       case 'tab': setTab(v); break;
       case 'openask': setTab('ask'); setTimeout(function () { var c = document.getElementById('chat-input'); if (c) c.focus(); }, 80); break;
@@ -3564,6 +3770,7 @@
   }
   function onSubmit(e) {
     if (growSubmit(e.target.id)) { e.preventDefault(); return; }
+    if (csSubmit(e.target.id)) { e.preventDefault(); return; }
     if (e.target.id === 'vent-form') { e.preventDefault(); addVent(); return; }
     if (e.target.id === 'grt-form') { e.preventDefault(); var gt = document.getElementById('grt-input'); S.grText = gt ? gt.value : ''; addGratitude(); return; }
     if (e.target.id === 'vtt-form') { e.preventDefault(); var vtt = document.getElementById('vtt-input'); S.ventText = vtt ? vtt.value : ''; addVent(); return; }
